@@ -1,29 +1,43 @@
 # ReelScout Movie Search
 
-A responsive React movie search application powered by the OMDb API. Search titles, browse paginated results, view movie details and ratings, and save favorites in your browser.
+A responsive React movie search application powered by OMDb. Search titles with a 400 ms debounce, browse paginated results, view movie details and ratings, and save favorites in the browser.
 
-## Run locally
+## Local development
 
-```powershell
-npm install
-npm run dev
+Create a `.env.local` file in the project root with this line, replacing the value with your OMDb key:
+
+```text
+VITE_OMDB_API_KEY=your_omdb_key
 ```
 
-Open the local URL printed by Vite. Select the key icon, paste an OMDb API key, and save it. The key is stored in that browser's local storage and is not part of the source files or deployment build. Each browser using the app needs its own key.
+Then run:
 
-Request an OMDb API key at <https://www.omdbapi.com/apikey.aspx>.
+```powershell
+npm.cmd run dev
+```
+
+The local development server calls OMDb directly. `.env.local` is ignored by Git. Do not use a `VITE_` variable for production because client-side variables are included in browser code.
+
+## Vercel deployment
+
+In the Vercel project, open **Settings → Environment Variables** and add:
+
+- **Name:** `OMDB_API_KEY`
+- **Value:** your OMDb API key
+- **Environments:** Production, Preview, and Development
+
+Save the variable and redeploy. Production movie requests go through `api/omdb.js`, which reads the key on the server and does not expose it in the app bundle.
 
 ## Features
 
-- Debounced movie title search
+- Debounced movie title search and request cancellation
 - OMDb search pagination
 - Movie poster, full plot, cast, director, and ratings
 - Add/remove favorites and browse the saved list
 - Responsive layout and missing-poster fallback
-- Favorite list and API key persist in local browser storage
 
 ## Build
 
 ```powershell
-npm run build
+npm.cmd run build
 ```

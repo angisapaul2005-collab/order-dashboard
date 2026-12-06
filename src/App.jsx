@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert, AppBar, Box, Button, Card, CardActionArea, CardContent, CardMedia, Chip,
-  CircularProgress, Container, Dialog, DialogActions, DialogContent, DialogTitle,
+  CircularProgress, Container, Dialog, DialogContent, DialogTitle,
   Divider, IconButton, InputAdornment, LinearProgress, Pagination, Rating,
   Snackbar, Stack, TextField, Toolbar, Tooltip, Typography,
 } from "@mui/material";
@@ -9,12 +9,11 @@ import MovieFilterRoundedIcon from "@mui/icons-material/MovieFilterRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import FavoriteRoundedIcon from "@mui/icons-material/FavoriteRounded";
 import FavoriteBorderRoundedIcon from "@mui/icons-material/FavoriteBorderRounded";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import "./styles.css";
 
-const API_URL = "https://www.omdbapi.com/";
+const API_URL = import.meta.env.DEV ? "https://www.omdbapi.com/" : "/api/omdb";
 const PAGE_SIZE = 10;
 const readStorage = (key, fallback) => {
   try {
@@ -24,10 +23,6 @@ const readStorage = (key, fallback) => {
     return fallback;
   }
 };
-const savedApiKey = () => {
-  try { return localStorage.getItem("movie-search-omdb-key") || ""; } catch { return ""; }
-};
-
 function Poster({ src, title, className = "" }) {
   const [failed, setFailed] = useState(false);
   return src && src !== "N/A" && !failed ? (
@@ -67,9 +62,6 @@ function MovieCard({ movie, favorite, onFavorite, onOpen }) {
 }
 
 export default function App() {
-  const [apiKey, setApiKey] = useState(savedApiKey);
-  const [draftKey, setDraftKey] = useState("");
-  const [keyDialog, setKeyDialog] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -103,22 +95,18 @@ export default function App() {
       setLoading(false);
       return undefined;
     }
-    if (!apiKey) {
-      setResults([]);
-      setTotalResults(0);
-      setError("Add your OMDb API key to search movies.");
-      setLoading(false);
-      return undefined;
-    }
-
     const controller = new AbortController();
-    const params = new URLSearchParams({ apikey: apiKey, s: debouncedQuery, type: "movie", page: String(page) });
+    const params = new URLSearchParams({ s: debouncedQuery, type: "movie", page: String(page) });
+    if (import.meta.env.DEV && import.meta.env.VITE_OMDB_API_KEY) {
+      params.set("apikey", import.meta.env.VITE_OMDB_API_KEY);
+    }
     setLoading(true);
     setError("");
     fetch(`${API_URL}?${params}`, { signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`Movie service returned ${response.status}. Please try again.`);
-        return response.json();
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.Error || `Movie service returned ${response.status}. Please try again.`);
+        return data;
       })
       .then((data) => {
         if (data.Response === "False") {
@@ -135,23 +123,27 @@ export default function App() {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [apiKey, debouncedQuery, page, showFavorites]);
+  }, [debouncedQuery, page, showFavorites]);
 
   useEffect(() => {
-    if (!selectedMovie || !apiKey) {
+    if (!selectedMovie) {
       setDetails(null);
       setDetailsLoading(false);
       return undefined;
     }
     const controller = new AbortController();
-    const params = new URLSearchParams({ apikey: apiKey, i: selectedMovie.imdbID, plot: "full" });
+    const params = new URLSearchParams({ i: selectedMovie.imdbID, plot: "full" });
+    if (import.meta.env.DEV && import.meta.env.VITE_OMDB_API_KEY) {
+      params.set("apikey", import.meta.env.VITE_OMDB_API_KEY);
+    }
     setDetails(null);
     setDetailsError("");
     setDetailsLoading(true);
     fetch(`${API_URL}?${params}`, { signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error("Could not load movie details.");
-        return response.json();
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.Error || "Could not load movie details.");
+        return data;
       })
       .then((data) => {
         if (data.Response === "False") throw new Error(data.Error || "Could not load movie details.");
@@ -160,7 +152,7 @@ export default function App() {
       .catch((requestError) => { if (requestError.name !== "AbortError") setDetailsError(requestError.message); })
       .finally(() => { if (!controller.signal.aborted) setDetailsLoading(false); });
     return () => controller.abort();
-  }, [selectedMovie, apiKey]);
+  }, [selectedMovie]);
 
   const filteredFavorites = useMemo(() => {
     const term = debouncedQuery.toLowerCase();
@@ -181,22 +173,6 @@ export default function App() {
     }
   }
 
-  function saveApiKey() {
-    const cleaned = draftKey.trim();
-    if (!cleaned) return;
-    setApiKey(cleaned);
-    try { localStorage.setItem("movie-search-omdb-key", cleaned); } catch { /* Key remains available for this session. */ }
-    setKeyDialog(false);
-    setDraftKey("");
-    setPage(1);
-  }
-
-  function clearApiKey() {
-    setApiKey("");
-    try { localStorage.removeItem("movie-search-omdb-key"); } catch { /* Ignore unavailable storage. */ }
-    setToast("API key removed from this browser");
-  }
-
   function changeSearch(value) {
     setSearchText(value);
     setPage(1);
@@ -212,9 +188,7 @@ export default function App() {
             <Button className={`favorites-toggle ${showFavorites ? "active" : ""}`} startIcon={<FavoriteRoundedIcon />} onClick={() => { setShowFavorites((value) => !value); setPage(1); setError(""); }}>
               Favorites <span className="favorite-count">{favorites.length}</span>
             </Button>
-            <Tooltip title={apiKey ? "Change OMDb API key" : "Add OMDb API key"}>
-              <IconButton className="key-button" aria-label="OMDb API key settings" onClick={() => { setDraftKey(apiKey); setKeyDialog(true); }}><KeyRoundedIcon /></IconButton>
-            </Tooltip>
+            <Chip label="OMDb powered" className="api-badge" />
           </Stack>
         </Toolbar>
       </AppBar>
@@ -225,7 +199,6 @@ export default function App() {
             <Chip label="MOVIE DISCOVERY" className="hero-chip" />
             <Typography component="h1" className="hero-title">Find your next<br /><span>favorite film.</span></Typography>
             <Typography className="hero-subtitle">Search movies, explore the details, and keep your favorites close.</Typography>
-            {!apiKey && <Button variant="text" startIcon={<KeyRoundedIcon />} onClick={() => setKeyDialog(true)} className="setup-key-link">Connect your free OMDb key to get started</Button>}
           </div>
           <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="hero-ticket"><MovieFilterRoundedIcon /><span>YOUR NEXT<br />GREAT WATCH</span><b>✦</b></div><span className="spark spark-a">✦</span><span className="spark spark-b">✧</span></div>
         </Box>
@@ -248,8 +221,7 @@ export default function App() {
         </Box>
 
         {loading && <LinearProgress className="loading-bar" />}
-        {!apiKey && !showFavorites && searchText.trim() && <Alert severity="info" className="inline-alert" action={<Button color="inherit" size="small" onClick={() => setKeyDialog(true)}>Add key</Button>}>Add your OMDb API key to search movies.</Alert>}
-        {error && apiKey && <Alert severity={error.includes("No movies") ? "info" : "error"} className="inline-alert">{error}</Alert>}
+        {error && <Alert severity={error.includes("No movies") ? "info" : "error"} className="inline-alert">{error}</Alert>}
 
         <Box className="results-heading">
           <div><Typography variant="h5" fontWeight={800}>{showFavorites ? "Your favorites" : debouncedQuery ? "Search results" : "Start exploring"}</Typography>
@@ -258,26 +230,13 @@ export default function App() {
         </Box>
 
         {showFavorites && !filteredFavorites.length ? <Box className="empty-state"><FavoriteBorderRoundedIcon /><Typography variant="h6" fontWeight={700}>{favorites.length ? "No favorites match that search" : "Your favorites shelf is empty"}</Typography><Typography color="text.secondary">Save movies with the heart button and they’ll show up here.</Typography></Box>
-          : !showFavorites && !debouncedQuery ? <Box className="empty-state discover-state"><MovieFilterRoundedIcon /><Typography variant="h6" fontWeight={700}>A world of movies awaits</Typography><Typography color="text.secondary">Enter a title in the search bar to find movies, ratings, and more.</Typography>{!apiKey && <Button variant="contained" startIcon={<KeyRoundedIcon />} onClick={() => setKeyDialog(true)} sx={{ mt: 2 }}>Set up OMDb key</Button>}</Box>
+            : !showFavorites && !debouncedQuery ? <Box className="empty-state discover-state"><MovieFilterRoundedIcon /><Typography variant="h6" fontWeight={700}>A world of movies awaits</Typography><Typography color="text.secondary">Enter a title in the search bar to find movies, ratings, and more.</Typography></Box>
             : !loading && pagedMovies.length > 0 ? <div className="movie-grid">{pagedMovies.map((movie) => <MovieCard key={movie.imdbID} movie={movie} favorite={favoriteIds.has(movie.imdbID)} onFavorite={toggleFavorite} onOpen={setSelectedMovie} />)}</div>
               : !loading && !error && !showFavorites ? <Box className="empty-state"><SearchRoundedIcon /><Typography color="text.secondary">No movies to show yet.</Typography></Box> : null}
 
         {pagedMovies.length > 0 && <Box className="pagination-row"><Typography variant="body2" color="text.secondary">Page {page} of {pageCount}</Typography><Pagination page={page} count={pageCount} onChange={(_, value) => setPage(value)} color="primary" shape="rounded" size="large" /></Box>}
         <footer className="app-footer">Movie information and posters provided by OMDb · Favorites are saved in this browser</footer>
       </Container>
-
-      <Dialog open={keyDialog} onClose={() => setKeyDialog(false)} fullWidth maxWidth="xs" PaperProps={{ className: "key-dialog" }}>
-        <DialogTitle className="dialog-title">Connect OMDb <IconButton aria-label="Close" onClick={() => setKeyDialog(false)}><CloseRoundedIcon /></IconButton></DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Get a free API key from <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">omdbapi.com</a>, then add it here.</Typography>
-          <TextField autoFocus fullWidth label="OMDb API key" type="password" value={draftKey} onChange={(event) => setDraftKey(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") saveApiKey(); }} placeholder="Enter your key" />
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.5 }}>Your key is saved only in this browser and is never included in the deployed app files.</Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5, justifyContent: "space-between" }}>
-          {apiKey ? <Button color="error" onClick={clearApiKey}>Remove key</Button> : <span />}
-          <Stack direction="row" spacing={1}><Button onClick={() => setKeyDialog(false)}>Cancel</Button><Button variant="contained" disabled={!draftKey.trim()} onClick={saveApiKey}>Save key</Button></Stack>
-        </DialogActions>
-      </Dialog>
 
       <Dialog open={Boolean(selectedMovie)} onClose={() => setSelectedMovie(null)} fullWidth maxWidth="md" PaperProps={{ className: "details-dialog" }}>
         {selectedMovie && <>
